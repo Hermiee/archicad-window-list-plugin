@@ -20,9 +20,68 @@ DIN/ÖNORM Guidelines for ramp design:
 """
 
 import math
-import numpy as np
 from typing import List, Tuple, Optional
 from dataclasses import dataclass, field
+
+# Try to import NumPy, but provide fallbacks for Blender environments
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except ImportError:
+    HAS_NUMPY = False
+
+# Simple vector math fallback for Blender without NumPy
+class SimpleVec3:
+    """Simple 3D vector for environments without NumPy."""
+    def __init__(self, x, y, z):
+        self.x = float(x)
+        self.y = float(y)
+        self.z = float(z)
+    
+    def __getitem__(self, idx):
+        if idx == 0: return self.x
+        elif idx == 1: return self.y
+        elif idx == 2: return self.z
+        else: raise IndexError("Vector index out of range")
+    
+    def __setitem__(self, idx, val):
+        if idx == 0: self.x = float(val)
+        elif idx == 1: self.y = float(val)
+        elif idx == 2: self.z = float(val)
+        else: raise IndexError("Vector index out of range")
+    
+    def copy(self):
+        return SimpleVec3(self.x, self.y, self.z)
+    
+    def __add__(self, other):
+        return SimpleVec3(self.x + other[0], self.y + other[1], self.z + other[2])
+    
+    def __sub__(self, other):
+        return SimpleVec3(self.x - other[0], self.y - other[1], self.z - other[2])
+    
+    def __mul__(self, scalar):
+        return SimpleVec3(self.x * scalar, self.y * scalar, self.z * scalar)
+    
+    def __rmul__(self, scalar):
+        return self * scalar
+    
+    def norm(self):
+        return math.sqrt(self.x**2 + self.y**2 + self.z**2)
+    
+    def normalized(self):
+        n = self.norm()
+        if n < 1e-10:
+            return SimpleVec3(0, 0, 0)
+        return SimpleVec3(self.x/n, self.y/n, self.z/n)
+    
+    def dot(self, other):
+        return self.x * other[0] + self.y * other[1] + self.z * other[2]
+    
+    def cross(self, other):
+        x = self.y * other[2] - self.z * other[1]
+        y = self.z * other[0] - self.x * other[2]
+        z = self.x * other[1] - self.y * other[0]
+        return SimpleVec3(x, y, z)
 
 
 @dataclass
@@ -53,8 +112,12 @@ class RampVertex:
     z: float
     label: str = ""
     
-    def to_array(self) -> np.ndarray:
-        return np.array([self.x, self.y, self.z])
+    def to_array(self):
+        """Return as NumPy array or SimpleVec3 depending on availability."""
+        if HAS_NUMPY:
+            return np.array([self.x, self.y, self.z])
+        else:
+            return SimpleVec3(self.x, self.y, self.z)
     
     def to_tuple(self) -> Tuple[float, float, float]:
         return (self.x, self.y, self.z)
@@ -72,40 +135,79 @@ class RampAnalysis:
     warnings: List[str] = field(default_factory=list)
 
 
+def _to_list(val):
+    """Convert array-like to list [x, y, z]."""
+    if HAS_NUMPY and isinstance(val, np.ndarray):
+        return [val[0], val[1], val[2]]
+    elif isinstance(val, SimpleVec3):
+        return [val.x, val.y, val.z]
+    else:
+        return list(val)
+
+
 def order_vertices(vertices: List[RampVertex]) -> List[RampVertex]:
     """
     Order 4 vertices into consistent winding:
     [top_left, top_right, bottom_right, bottom_left]
     
-    "Top" = higher average Z (street side)
-    "Bottom" = lower average Z (garage side)
-    "Left/Right" = determined by cross product relative to ramp direction
+    Top = higher average Z (street side)
+    Bottom = lower average Z (garage side)
+    Left/Right = determined by cross product relative to ramp direction
     """
-    pts = np.array([v.to_array() for v in vertices])
+    if HAS_NUMPY:
+        pts = np.array([v.to_array() for v in vertices])
+    else:
+        pts = [v.to_array() for v in vertices]
     
     # Centroid
-    centroid = pts.mean(axis=0)
+    if HAS_NUMPY:
+        centroid = pts.mean(axis=0)
+        # Sort by Z height - top 2 are "high" (street side), bottom 2 are "low" (TG side)
+        z_values = [pts[i][2] for i in range(len(pts))]
+        z_order = sorted(range(len(z_values)), key=lambda i: z_values[i])
+    else:
+        z_order = sorted(range(len(pts)), key=lambda i: pts[i][2])
     
-    # Sort by Z height - top 2 are "high" (street side), bottom 2 are "low" (TG side)
-    z_order = np.argsort(pts[:, 2])
     low_pair = [vertices[z_order[0]], vertices[z_order[1]]]
     high_pair = [vertices[z_order[2]], vertices[z_order[3]]]
     
     # For each pair, determine left/right based on the ramp direction
     # Ramp direction: from high midpoint to low midpoint
-    high_mid = (high_pair[0].to_array() + high_pair[1].to_array()) / 2
-    low_mid = (low_pair[0].to_array() + low_pair[1].to_array()) / 2
-    ramp_dir = low_mid - high_mid
-    ramp_dir[2] = 0  # Project to XY plane
-    
-    up = np.array([0, 0, 1])
-    left_dir = np.cross(up, ramp_dir)
-    if np.linalg.norm(left_dir) > 1e-10:
-        left_dir = left_dir / np.linalg.norm(left_dir)
+    if HAS_NUMPY:
+        high_mid = (np.array([high_pair[0].x, high_pair[0].y, high_pair[0].z]) + 
+                    np.array([high_pair[1].x, high_pair[1].y, high_pair[1].z])) / 2
+        low_mid = (np.array([low_pair[0].x, low_pair[0].y, low_pair[0].z]) + 
+                   np.array([low_pair[1].x, low_pair[1].y, low_pair[1].z])) / 2
+        ramp_dir = low_mid - high_mid
+        ramp_dir[2] = 0  # Project to XY plane
+        
+        up = np.array([0, 0, 1])
+        left_dir = np.cross(up, ramp_dir)
+        norm = np.linalg.norm(left_dir)
+        if norm > 1e-10:
+            left_dir = left_dir / norm
+    else:
+        high_mid = (SimpleVec3(high_pair[0].x, high_pair[0].y, high_pair[0].z) + 
+                    SimpleVec3(high_pair[1].x, high_pair[1].y, high_pair[1].z)) * 0.5
+        low_mid = (SimpleVec3(low_pair[0].x, low_pair[0].y, low_pair[0].z) + 
+                   SimpleVec3(low_pair[1].x, low_pair[1].y, low_pair[1].z)) * 0.5
+        ramp_dir = low_mid - high_mid
+        ramp_dir[2] = 0  # Project to XY plane
+        
+        up = SimpleVec3(0, 0, 1)
+        left_dir = ramp_dir.cross(up)  # Note: reversed order for SimpleVec3
+        norm = left_dir.norm()
+        if norm > 1e-10:
+            left_dir = left_dir * (1.0 / norm)
     
     # Sort high pair: left first
     def left_score(v):
-        return np.dot(v.to_array() - high_mid, left_dir)
+        if HAS_NUMPY:
+            v_arr = np.array([v.x, v.y, v.z])
+            return np.dot(v_arr - high_mid, left_dir)
+        else:
+            v_arr = SimpleVec3(v.x, v.y, v.z)
+            return (v_arr - high_mid).dot(left_dir)
     
     high_pair.sort(key=left_score, reverse=True)
     low_pair.sort(key=left_score, reverse=True)
@@ -129,8 +231,8 @@ def analyze_ramp(vertices: List[RampVertex], params: RampParameters) -> RampAnal
     analysis = RampAnalysis()
     
     # Midline points (top and bottom center)
-    top_mid = (tl.to_array() + tr.to_array()) / 2
-    bot_mid = (bl.to_array() + br.to_array()) / 2
+    top_mid = (tl.to_array() + tr.to_array()) * 0.5
+    bot_mid = (bl.to_array() + br.to_array()) * 0.5
     
     # Ramp length along midline (3D distance)
     diff = bot_mid - top_mid
@@ -143,8 +245,20 @@ def analyze_ramp(vertices: List[RampVertex], params: RampParameters) -> RampAnal
         analysis.gradient = abs(diff[2]) / horizontal_dist * 100
     
     # Width
-    top_width = np.linalg.norm(tr.to_array() - tl.to_array())
-    bot_width = np.linalg.norm(br.to_array() - bl.to_array())
+    top_left_vec = tl.to_array()
+    top_right_vec = tr.to_array()
+    bot_left_vec = bl.to_array()
+    bot_right_vec = br.to_array()
+    
+    if HAS_NUMPY:
+        top_width = np.linalg.norm(top_right_vec - top_left_vec)
+        bot_width = np.linalg.norm(bot_right_vec - bot_left_vec)
+    else:
+        top_diff = top_right_vec - top_left_vec
+        bot_diff = bot_right_vec - bot_left_vec
+        top_width = top_diff.norm()
+        bot_width = bot_diff.norm()
+    
     analysis.ramp_width = (top_width + bot_width) / 2
     
     # Cross slopes
@@ -180,7 +294,7 @@ def vertical_curve_profile(
     radius_top: float,
     radius_bottom: float,
     num_points: int = 40
-) -> np.ndarray:
+) -> list:
     """
     Generate the longitudinal profile (Längsschnitt) of the ramp.
     
@@ -189,7 +303,7 @@ def vertical_curve_profile(
     2. Straight gradient section (Gerade)
     3. Bottom vertical curve (Ausrundung unten) - circular arc R_bottom
     
-    Returns: array of shape (num_points, 2) with (distance_along, height) values.
+    Returns: list of [distance_along, height] values.
     
     Vertical curve geometry:
     - At the top: transition from ~horizontal (street) to ramp gradient
@@ -198,8 +312,7 @@ def vertical_curve_profile(
     """
     if ramp_length < 1e-6 or abs(height_diff) < 1e-6:
         # Flat ramp
-        t = np.linspace(0, ramp_length, num_points)
-        return np.column_stack([t, np.zeros(num_points)])
+        return [[t, 0] for t in [i * ramp_length / (num_points - 1) for i in range(num_points)]]
     
     # Gradient angle
     gradient = height_diff / ramp_length  # This is sin(alpha) approx
@@ -223,10 +336,10 @@ def vertical_curve_profile(
     L_straight = ramp_length - L_top - L_bot
     
     # Generate profile points
-    profile = np.zeros((num_points, 2))
-    t_values = np.linspace(0, ramp_length, num_points)
-    
-    for i, t in enumerate(t_values):
+    profile = []
+    for i in range(num_points):
+        t = i * ramp_length / (num_points - 1) if num_points > 1 else 0
+        
         if t <= L_top:
             # Top vertical curve: circular arc
             # Parametric: starts horizontal, ends at gradient angle
@@ -236,14 +349,14 @@ def vertical_curve_profile(
             curve_angle = frac * alpha
             # Height drop along curve
             h = radius_top * (1 - math.cos(curve_angle))
-            profile[i] = [t, -h]
+            profile.append([t, -h])
             
         elif t <= L_top + L_straight:
             # Straight section at constant gradient
             dt = t - L_top
             h_at_curve_end = radius_top * (1 - math.cos(alpha))
             h = h_at_curve_end + dt * math.sin(alpha)
-            profile[i] = [t, -h]
+            profile.append([t, -h])
             
         else:
             # Bottom vertical curve: circular arc (reverse)
@@ -265,12 +378,13 @@ def vertical_curve_profile(
             h_start = h_straight_end
             # Ease-out curve
             h = h_start + (h_end - h_start) * (1 - (1 - frac)**2)
-            profile[i] = [t, -h]
+            profile.append([t, -h])
     
     # Normalize so last point matches exact height difference
-    if abs(profile[-1, 1]) > 1e-6:
-        scale = abs(height_diff) / abs(profile[-1, 1])
-        profile[:, 1] *= scale
+    if len(profile) > 0 and abs(profile[-1][1]) > 1e-6:
+        scale = abs(height_diff) / abs(profile[-1][1])
+        for row in profile:
+            row[1] *= scale
     
     return profile
 
@@ -289,21 +403,21 @@ def generate_ramp_mesh(
     ordered = order_vertices(vertices)
     tl, tr, br, bl = ordered
     
-    # Edge vectors
-    top_left_pt = tl.to_array()
-    top_right_pt = tr.to_array()
-    bot_left_pt = bl.to_array()
-    bot_right_pt = br.to_array()
+    # Edge vectors - convert to list representation
+    top_left_pt = _to_list(tl.to_array())
+    top_right_pt = _to_list(tr.to_array())
+    bot_left_pt = _to_list(bl.to_array())
+    bot_right_pt = _to_list(br.to_array())
     
     # Midline
-    top_mid = (top_left_pt + top_right_pt) / 2
-    bot_mid = (bot_left_pt + bot_right_pt) / 2
+    top_mid = [(top_left_pt[i] + top_right_pt[i]) / 2 for i in range(3)]
+    bot_mid = [(bot_left_pt[i] + bot_right_pt[i]) / 2 for i in range(3)]
     
     # Ramp direction and dimensions
-    diff = bot_mid - top_mid
+    diff = [bot_mid[i] - top_mid[i] for i in range(3)]
     horizontal_dist = math.sqrt(diff[0]**2 + diff[1]**2)
     height_diff = diff[2]  # Negative = going down
-    ramp_length_3d = np.linalg.norm(diff)
+    ramp_length_3d = math.sqrt(diff[0]**2 + diff[1]**2 + diff[2]**2)
     
     # Generate longitudinal profile (vertical curves)
     profile = vertical_curve_profile(
@@ -320,17 +434,17 @@ def generate_ramp_mesh(
     verts = []
     
     # Horizontal direction along ramp (XY plane)
-    ramp_dir_xy = diff.copy()
-    ramp_dir_xy[2] = 0
-    if np.linalg.norm(ramp_dir_xy) > 1e-6:
-        ramp_dir_xy = ramp_dir_xy / np.linalg.norm(ramp_dir_xy)
+    ramp_dir_xy = [diff[0], diff[1], 0]
+    norm_xy = math.sqrt(ramp_dir_xy[0]**2 + ramp_dir_xy[1]**2)
+    if norm_xy > 1e-6:
+        ramp_dir_xy = [ramp_dir_xy[i] / norm_xy for i in range(3)]
     
     for i in range(n_long):
-        t_long = i / (n_long - 1)  # 0..1 along ramp
+        t_long = i / (n_long - 1) if n_long > 1 else 0  # 0..1 along ramp
         
         # Interpolate left and right edge positions (linear in XY)
-        left_pt = top_left_pt + t_long * (bot_left_pt - top_left_pt)
-        right_pt = top_right_pt + t_long * (bot_right_pt - top_right_pt)
+        left_pt = [top_left_pt[j] + t_long * (bot_left_pt[j] - top_left_pt[j]) for j in range(3)]
+        right_pt = [top_right_pt[j] + t_long * (bot_right_pt[j] - top_right_pt[j]) for j in range(3)]
         
         # Linear Z at this cross-section (without vertical curve)
         left_z_linear = left_pt[2]
@@ -348,10 +462,10 @@ def generate_ramp_mesh(
         z_correction = profile_z - mid_z_linear_full
         
         for j in range(n_trans):
-            t_trans = j / (n_trans - 1)  # 0..1 across width
+            t_trans = j / (n_trans - 1) if n_trans > 1 else 0  # 0..1 across width
             
             # XY position: linear interpolation between left and right edge
-            pt = left_pt + t_trans * (right_pt - left_pt)
+            pt = [left_pt[k] + t_trans * (right_pt[k] - left_pt[k]) for k in range(3)]
             
             # Z: linear cross-slope + vertical curve correction
             z_linear = left_z_linear + t_trans * (right_z_linear - left_z_linear)
