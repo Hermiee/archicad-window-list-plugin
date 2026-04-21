@@ -21,7 +21,7 @@ bl_info = {
     "name": "Rampen Generator",
     "author": "Hermiee (github.com/Hermiee)",
     "version": (1, 0, 0),
-    "blender": (3, 0, 0),
+    "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Rampe",
     "description": "Generiert Rampen mit Ausrundungen aus 4 Eckpunkten",
     "category": "Mesh",

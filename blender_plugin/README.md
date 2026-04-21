@@ -22,19 +22,18 @@ Blender-Plugin zur automatischen Generierung von Tiefgaragen-Rampen mit Ausrundu
 ## Anleitung
 
 ### Methode 1: Vertex-Selektion
-1. Ein Mesh mit mindestens 4 Vertices erstellen (oder importiertes ArchiCAD-Modell)
-2. In den Edit Mode wechseln
-3. Genau 4 Eckpunkte der Rampe auswählen
-4. Im Panel "Rampe aus 4 Vertices" klicken
+1. Erstelle ein Mesh mit 4+ Vertices
+2. Wechsel in den Edit Mode
+3. Wähle genau 4 Eckpunkte
+4. Klicke auf "Rampe aus 4 Vertices"
 5. Rampe wird automatisch generiert
 
 ### Methode 2: Koordinaten
-1. Im Panel "Rampe aus Koordinaten" klicken
-2. 4 XYZ-Koordinaten eingeben
-3. OK drücken → Rampe wird generiert
+1. Klicke auf "Rampe aus Koordinaten"
+2. Gebe 4 XYZ-Koordinaten ein
+3. Drücke OK → Rampe wird generiert
 
 ## Parameter
-
 | Parameter | Standard | Beschreibung |
 |-----------|----------|--------------|
 | Radius oben | 20m | Ausrundung Straßenseite |
@@ -45,7 +44,6 @@ Blender-Plugin zur automatischen Generierung von Tiefgaragen-Rampen mit Ausrundu
 | Max Gefälle | 15% | Richtlinien-Grenzwert |
 
 ## Richtlinien
-
 - Max Längsgefälle: 15% (Wohnen), 10% (Gewerbe)
 - Min Ausrundungsradius oben: 20m
 - Min Ausrundungsradius unten: 15m
@@ -53,11 +51,9 @@ Blender-Plugin zur automatischen Generierung von Tiefgaragen-Rampen mit Ausrundu
 - Max Querneigung: 2.5%
 
 ## Kompatibilität
-
-- Blender 3.0+
+- Blender 4.2+
 - Python 3.10+
 - NumPy (in Blender enthalten)
 
 ## Lizenz
-
 MIT License
